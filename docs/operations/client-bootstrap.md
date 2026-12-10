@@ -14,6 +14,17 @@ other durable client-owned initial state with a registered platform contributor
 
 Bootstrap is not a CMS, a production editing workflow, or a replacement for database migrations.
 
+## Development source and runtime separation
+
+For Infrastructure-guided Development New, use the platform-owned
+`create-client.sh CLIENT TIMEZONE --skip-local-bootstrap` to publish private
+client source without changing the active local client or installing a database.
+After reviewed source configuration, `bootstrap-client-local.sh CLIENT
+--new-database` requires a fresh client environment, database and account.
+It never adopts an existing schema or changes an existing account password.
+A partial attempt must be inspected before recovery. Direct creation without
+`--skip-local-bootstrap` and normal bootstrap reconciliation remain compatible.
+
 ## Runtime contract
 
 Run bootstrap only after migrations:

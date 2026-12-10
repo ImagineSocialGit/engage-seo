@@ -10,14 +10,15 @@ Usage:
 Options:
   --name "Client Name"    Use the actual client organization name.
   --vertical KEY          Equivalent to the optional positional vertical-key.
+  --skip-local-bootstrap  Publish source only; do not select or install a local client.
   -h, --help              Show this help.
 
 Environment overrides:
   ENGAGE_SEO_WEB_GROUP=www-data
   ENGAGE_SEO_GITHUB_OWNER=ImagineSocialGit
 
-Creates a separate private GitHub client repository and provisions the local
-client database and runtime. Never creates or edits staging/production state.
+Creates a separate private GitHub client repository and, by default, provisions
+the local client database and runtime. Never creates or edits staging/production state.
 On partial failure, re-run only the recovery command printed by the script.
 
 Example:
@@ -32,6 +33,7 @@ CLIENT_KEY=""
 CLIENT_TIMEZONE=""
 CLIENT_NAME=""
 VERTICAL_KEY=""
+SKIP_LOCAL_BOOTSTRAP=false
 WEB_GROUP="${ENGAGE_SEO_WEB_GROUP:-www-data}"
 WEB_USER="${ENGAGE_SEO_WEB_USER:-www-data}"
 GITHUB_OWNER="${ENGAGE_SEO_GITHUB_OWNER:-ImagineSocialGit}"
@@ -42,6 +44,10 @@ while (($#)); do
             [[ $# -ge 2 ]] || fail '--name requires a value.'
             CLIENT_NAME="$2"
             shift 2
+            ;;
+        --skip-local-bootstrap)
+            SKIP_LOCAL_BOOTSTRAP=true
+            shift
             ;;
         --vertical)
             [[ $# -ge 2 ]] || fail '--vertical requires a value.'
@@ -478,6 +484,11 @@ fi
 mv -- "$TEMP_CLIENT_DIR" "$CLIENT_DIR"
 TEMP_CLIENT_DIR=""
 trap - EXIT
+
+if [[ "$SKIP_LOCAL_BOOTSTRAP" == true ]]; then
+    printf "Client source published; local bootstrap skipped.\n"
+    exit 0
+fi
 
 if ! bash "$LOCAL_BOOTSTRAP" "$CLIENT_KEY"; then
     printf '\nClient source and private GitHub repository remain intact.\n' >&2

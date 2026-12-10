@@ -5,7 +5,7 @@ set -Eeuo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
-  ./scripts/bootstrap-client-local.sh CLIENT_KEY [--local-url URL] [--no-select]
+  ./scripts/bootstrap-client-local.sh CLIENT_KEY [--local-url URL] [--no-select] [--new-database]
 
 Sets up a new selected-client local MySQL database, protected client .env,
 Laravel migrations, source-controlled bootstrap, and runtime validation.
@@ -16,6 +16,7 @@ Existing client databases are never dropped or wiped. Re-runs use the client
 Options:
   --local-url URL  Local public URL (default: http://CLIENT_KEY.test)
   --no-select      Do not change the root .env CLIENT_KEY after validation
+  --new-database   Require absent client .env, database and account; no takeover
 USAGE
 }
 
@@ -25,6 +26,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLIENT_KEY="${1:-}"
 LOCAL_URL=""
 SELECT_CLIENT=true
+NEW_DATABASE=false
 WEB_GROUP="${ENGAGE_SEO_WEB_GROUP:-www-data}"
 WEB_USER="${ENGAGE_SEO_WEB_USER:-www-data}"
 
@@ -42,6 +44,10 @@ while (($#)); do
             [[ $# -ge 2 ]] || fail '--local-url requires an argument.'
             LOCAL_URL="$2"
             shift 2
+            ;;
+        --new-database)
+            NEW_DATABASE=true
+            shift
             ;;
         --no-select)
             SELECT_CLIENT=false
@@ -132,6 +138,9 @@ if ! "${MYSQL_ADMIN[@]}" --batch --skip-column-names -e 'SELECT 1' >/dev/null 2>
 fi
 
 CREATED_ENV=false
+if [[ "$NEW_DATABASE" == true && ( -e "$CLIENT_ENV" || -L "$CLIENT_ENV" ) ]]; then
+    fail "Fresh database creation requires an absent client environment."
+fi
 if [[ -e "$CLIENT_ENV" ]]; then
     [[ -f "$CLIENT_ENV" && ! -L "$CLIENT_ENV" ]] || fail 'Refusing non-regular client .env.'
     # Existing .env may be reused only if it contains the exact generated
@@ -173,7 +182,25 @@ PY
         printf 'REDIS_PREFIX=seo-%s-local-\n' "$CLIENT_KEY"
     } > "$TEMP_ENV"
     chmod 600 "$TEMP_ENV"
-    sudo install -o "$(id -un)" -g "$WEB_GROUP" -m 640 "$TEMP_ENV" "$CLIENT_ENV"
+    if [[ "$NEW_DATABASE" == true ]]; then
+        # The prepared client directory inherits the authorized web group.
+        # Exclusive creation prevents overwriting an environment that appeared
+        # after the namespace preflight.
+        python3 - "$TEMP_ENV" "$CLIENT_ENV" <<'PYENV'
+import os
+from pathlib import Path
+import sys
+source, destination = map(Path, sys.argv[1:])
+fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+with os.fdopen(fd, "wb") as stream:
+    stream.write(source.read_bytes())
+    stream.flush()
+    os.fchmod(stream.fileno(), 0o640)
+    os.fsync(stream.fileno())
+PYENV
+    else
+        sudo install -o "$(id -un)" -g "$WEB_GROUP" -m 640 "$TEMP_ENV" "$CLIENT_ENV"
+    fi
     rm -f "$TEMP_ENV"
     trap - EXIT
     CREATED_ENV=true
@@ -204,6 +231,17 @@ echo $v["DB_PASSWORD"] ?? "";
     || fail 'Invalid derived MySQL identifiers.'
 MYSQL_GRANT_HOST="$DATABASE_HOST"
 
+if [[ "$NEW_DATABASE" == true ]]; then
+    # Re-check absence using CREATE, not an upsert. A collision must abort
+    # before granting or changing a preexisting account.
+    DB_GRANT_SCOPE="${DATABASE//_/\\_}"
+    SQL="$(cat <<SQL
+CREATE DATABASE \`$DATABASE\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER '$DATABASE_USER'@'$MYSQL_GRANT_HOST' IDENTIFIED BY '$DB_PASSWORD_VALUE';
+GRANT ALL PRIVILEGES ON \`$DB_GRANT_SCOPE\`.* TO '$DATABASE_USER'@'$MYSQL_GRANT_HOST';
+SQL
+)"
+else
 SQL="$(cat <<SQL
 CREATE DATABASE IF NOT EXISTS \`$DATABASE\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$DATABASE_USER'@'$MYSQL_GRANT_HOST' IDENTIFIED BY '$DB_PASSWORD_VALUE';
@@ -212,7 +250,9 @@ GRANT ALL PRIVILEGES ON \`$DATABASE\`.* TO '$DATABASE_USER'@'$MYSQL_GRANT_HOST';
 SQL
 )"
 
-if ! printf '%s\n' "$SQL" | "${MYSQL_ADMIN[@]}" --batch >/dev/null; then
+fi
+
+if ! printf '%s\n' "$SQL" | "${MYSQL_ADMIN[@]}" --batch --skip-force >/dev/null; then
     unset SQL DB_PASSWORD_VALUE SECRET
     fail 'MySQL setup failed. Client .env was retained for a safe rerun.'
 fi
