@@ -4,6 +4,8 @@ namespace App\Features\Forms;
 
 use App\Integrations\EngageCore\Contracts\EngageCoreFormsClient;
 use App\Support\Deployment\SeoDeploymentPlanRegistry;
+use App\Support\Deployment\Credentials\SeoCredentialInstallationRegistry;
+use App\Support\Deployment\Credentials\SeoInternalCredentialDefinition;
 use App\Integrations\EngageCore\Services\CachedEngageCoreFormsClient;
 use App\Integrations\EngageCore\Services\HttpEngageCoreFormsClient;
 use Illuminate\Cache\CacheManager;
@@ -28,6 +30,19 @@ final class FormsServiceProvider extends ServiceProvider
         $formBindings = config('site_forms.bindings', []);
         $formsEnabled = is_array($formBindings) && collect($formBindings)
             ->contains(static fn ($binding) => is_array($binding) && ($binding['enabled'] ?? false) === true);
+        $this->app->make(SeoCredentialInstallationRegistry::class)->register(
+            new SeoInternalCredentialDefinition(
+                purpose: 'forms.external_intake',
+                owner: 'forms',
+                destinationPlatform: 'core',
+                selected: $formsEnabled,
+                configurationPath: 'engage_core',
+                identityKey: 'ENGAGE_SEO_CORE_FORMS_CLIENT_ID',
+                secretKey: 'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET',
+                originKey: 'ENGAGE_SEO_CORE_FORMS_URL',
+                identityField: 'client_key',
+            ),
+        );
         $this->app->make(SeoDeploymentPlanRegistry::class)->register(
             self::class, 'forms',
             $formsEnabled ? [

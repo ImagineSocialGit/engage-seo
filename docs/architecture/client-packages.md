@@ -79,6 +79,8 @@ Package-declared keys must start with `ENGAGE_SEO_` and contain only uppercase l
 
 Declared package keys become part of the selected-client `.env` allowlist for that client only. They are cleared before the selected client's `.env` is loaded just like the platform's built-in client-owned keys. They are also included in setup validation and root/client ownership checks.
 
+Native Forms signing and Turnstile environment keys are built-in selected-client-owned keys, rather than requiring a package declaration in each client repository. Store their values only in the selected client's protected `.env`; root-level values are not inherited. Existing sites that previously supplied these keys at root must move them to the appropriate selected-client environment before upgrading. Active native Forms bindings register the `forms.external_intake` signing consumer; the runtime proof reads the same `engage_core` configuration as the Forms HTTP client.
+
 The package itself remains responsible for deciding whether a declared credential is actually required for the selected configuration. Do not put secrets in `config/client_packages.php`; declare only the environment variable name there and keep the real value in the selected client's uncommitted `.env`.
 
 ## Private GitHub repositories

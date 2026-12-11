@@ -58,7 +58,7 @@ final class SeoCredentialInstallationContract
                 $findings[] = 'owner_runtime_binding_missing';
             }
             foreach ([
-                ['caller_identity', $definition->identityKey, $callerId, 'client_id'],
+                ['caller_identity', $definition->identityKey, $callerId, $definition->identityField],
                 ['destination_origin', $definition->originKey, $expectedDestinationOrigin, 'base_url'],
                 ['signing_secret', $definition->secretKey, null, 'signing_secret'],
             ] as [$role, $key, $expected, $field]) {

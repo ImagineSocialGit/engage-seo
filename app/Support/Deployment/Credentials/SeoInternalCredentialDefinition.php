@@ -16,11 +16,13 @@ final readonly class SeoInternalCredentialDefinition
         public string $identityKey,
         public string $secretKey,
         public string $originKey,
+        public string $identityField = 'client_id',
     ) {
         if (preg_match('/\A[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\z/D', $purpose) !== 1
             || preg_match('/\A[a-z][a-z0-9_]*\z/D', $owner) !== 1
             || preg_match('/\A[a-z][a-z0-9_]*\z/D', $destinationPlatform) !== 1
-            || preg_match('/\A[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\z/D', $configurationPath) !== 1
+            || preg_match('/\A[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*\z/D', $configurationPath) !== 1
+            || ! in_array($identityField, ['client_id', 'client_key'], true)
             || count(array_unique([$identityKey, $secretKey, $originKey])) !== 3
         ) {
             throw new InvalidArgumentException('Invalid internal credential declaration.');

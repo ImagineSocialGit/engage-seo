@@ -94,6 +94,24 @@ class ClientEnvironmentLoaderTest extends TestCase
         );
     }
 
+    public function test_native_forms_credentials_belong_to_the_selected_client(): void
+    {
+        $first = $this->temporaryRoot.'/client/example-client';
+        $second = $this->temporaryRoot.'/client/other-client';
+        mkdir($first, 0777, true);
+        mkdir($second, 0777, true);
+        $key = 'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET';
+        file_put_contents($first.'/.env', $key.'=fixture-value'.PHP_EOL);
+        file_put_contents($second.'/.env', 'APP_URL=http://other.test'.PHP_EOL);
+        $this->setEnvironmentValue('CLIENT_KEY', 'example-client');
+        $this->setEnvironmentValue($key, 'stale-root-value');
+        (new ClientEnvironmentLoader())->load($this->temporaryRoot);
+        self::assertSame('fixture-value', getenv($key));
+        $this->setEnvironmentValue('CLIENT_KEY', 'other-client');
+        (new ClientEnvironmentLoader())->load($this->temporaryRoot);
+        self::assertFalse(getenv($key));
+    }
+
     public function test_package_declared_client_environment_key_is_allowed_and_applied(): void
     {
         $clientDirectory = $this->temporaryRoot.'/client/example-client';

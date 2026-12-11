@@ -23,6 +23,13 @@ final class ClientEnvironmentDefinition
         'CACHE_PREFIX',
         'REDIS_PREFIX',
         'SESSION_DOMAIN',
+        // Native Forms integration keys are selected-client owned, even before
+        // a binding is enabled. Never inherit another client's credentials.
+        'ENGAGE_SEO_CORE_FORMS_URL',
+        'ENGAGE_SEO_CORE_FORMS_CLIENT_ID',
+        'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET',
+        'ENGAGE_SEO_FORMS_TURNSTILE_SITE_KEY',
+        'ENGAGE_SEO_FORMS_TURNSTILE_SECRET_KEY',
     ];
 
     /**

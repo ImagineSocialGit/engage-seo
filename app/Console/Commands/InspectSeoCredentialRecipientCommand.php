@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\Deployment\Credentials\SeoCredentialRecipientInspector;
+use App\Support\Clients\ClientEnvironmentDefinition;
 use App\Support\Features\FeatureManager;
 use Illuminate\Console\Command;
 use Throwable;
@@ -44,7 +45,9 @@ final class InspectSeoCredentialRecipientCommand extends Command
                         config('client_packages.providers', []),
                         true,
                     ),
-                    'client_environment_keys' => config('client_packages.environment_keys', []),
+                    'client_environment_keys' => ClientEnvironmentDefinition::clientOwnedKeys(
+                        base_path('client/'.config('client.key')),
+                    ),
                     'core_forms' => [
                         'base_url' => config('engage_core.base_url'),
                         'client_id' => config('engage_core.client_key'),
