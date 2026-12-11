@@ -77,6 +77,21 @@ final class SeoCredentialRuntimeCommandTest extends TestCase
         self::assertSame([], $report['bindings']);
     }
 
+    public function test_malformed_native_form_binding_is_a_failed_owner_declaration(): void
+    {
+        config()->set('site_forms.bindings', ['inquiry' => ['enabled' => 'yes']]);
+        $this->app->register(FormsServiceProvider::class);
+        $definition = app(SeoCredentialInstallationRegistry::class)->find('forms.external_intake');
+        self::assertNotNull($definition);
+        self::assertFalse($definition->selectionValid);
+        $this->expectException(\App\Support\Deployment\Credentials\SeoCredentialRuntimeFailure::class);
+        app(SeoCredentialRuntimeProbe::class)->inventory([
+            'client_key' => 'fixture-seo', 'environment' => 'local',
+            'site_origin' => 'http://fixture-seo.test',
+            'client_environment_keys' => ClientEnvironmentDefinition::clientOwnedKeys(),
+        ]);
+    }
+
     public function test_wrong_selected_client_returns_redacted_failure_without_proof(): void
     {
         $code = Artisan::call('engage:credential-runtime:inspect', [

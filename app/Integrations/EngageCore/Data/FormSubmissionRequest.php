@@ -2,6 +2,7 @@
 
 namespace App\Integrations\EngageCore\Data;
 
+use App\Support\HumanVerification\HumanVerificationEvidence;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
@@ -21,7 +22,7 @@ final readonly class FormSubmissionRequest
         public array $meta = [],
         public ?string $ipAddress = null,
         public ?string $userAgent = null,
-        public ?FormSubmissionVerification $verification = null,
+        public ?HumanVerificationEvidence $verification = null,
     ) {
         if (preg_match(self::FORM_KEY_PATTERN, $this->formKey) !== 1) {
             throw new InvalidArgumentException(

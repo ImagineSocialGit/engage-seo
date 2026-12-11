@@ -5,6 +5,7 @@ namespace App\View\Components\SiteForms;
 use App\Features\Forms\Services\SiteFormBindings;
 use App\Integrations\EngageCore\Contracts\EngageCoreFormsClient;
 use App\Integrations\EngageCore\Data\PublishedForm;
+use App\Support\HumanVerification\TurnstileConfiguration;
 use Illuminate\Contracts\View\View;
 use Illuminate\View\Component;
 use Throwable;
@@ -23,11 +24,7 @@ final class Form extends Component
         $bindings = app(SiteFormBindings::class);
         $this->binding = $bindings->get($formKey);
 
-        if ($this->binding === null || ! is_string(config('site_forms.turnstile.site_key'))
-            || trim((string) config('site_forms.turnstile.site_key')) === ''
-            || ! is_string(config('site_forms.turnstile.secret_key'))
-            || trim((string) config('site_forms.turnstile.secret_key')) === ''
-        ) {
+        if ($this->binding === null || ! TurnstileConfiguration::ready()) {
             return;
         }
 

@@ -79,7 +79,7 @@ Package-declared keys must start with `ENGAGE_SEO_` and contain only uppercase l
 
 Declared package keys become part of the selected-client `.env` allowlist for that client only. They are cleared before the selected client's `.env` is loaded just like the platform's built-in client-owned keys. They are also included in setup validation and root/client ownership checks.
 
-Native Forms signing and Turnstile environment keys are built-in selected-client-owned keys, rather than requiring a package declaration in each client repository. Store their values only in the selected client's protected `.env`; root-level values are not inherited. Existing sites that previously supplied these keys at root must move them to the appropriate selected-client environment before upgrading. Active native Forms bindings register the `forms.external_intake` signing consumer; the runtime proof reads the same `engage_core` configuration as the Forms HTTP client.
+Native Forms signing and shared human-verification environment keys are built-in selected-client-owned keys, rather than requiring a package declaration in each client repository. Store their values only in the selected client's protected `.env`; root-level values are not inherited. Existing sites that previously supplied these keys at root must move them to the appropriate selected-client environment before upgrading. Active native Forms bindings register the `forms.external_intake` signing consumer; the runtime proof reads the same `engage_core` configuration as the Forms HTTP client.
 
 The package itself remains responsible for deciding whether a declared credential is actually required for the selected configuration. Do not put secrets in `config/client_packages.php`; declare only the environment variable name there and keep the real value in the selected client's uncommitted `.env`.
 
@@ -240,3 +240,35 @@ local-only editing tools. Production selected-client dependencies continue to
 be pinned by committed Composer locks; operational installation/provisioning
 will be coordinated by Infrastructure after the relevant platform contracts
 have been verified.
+
+## Internal credential inspection
+
+The selected feature or package registers its own internal credential definition
+with `SeoCredentialInstallationRegistry`. That definition owns activation,
+effective configuration path, identity field, destination platform and the
+three selected-client environment keys. `engage:credential-recipient:inspect`
+projects the existing `SeoCredentialInstallationContract` into the legacy
+pairing-report shape rather than rediscovering Forms or optional package
+configuration. An absent declaration fails closed; an explicitly inactive
+registered declaration reports `not_required`. Neither report authorizes writes.
+
+The requested definition alone determines capability-specific inspection. The
+selected-client environment file and ownership catalogue still must be safe;
+these are shared runtime prerequisites. An owner may set `selectionValid: false`
+when its activation configuration is malformed. That owner's inspection blocks,
+and complete runtime inventory blocks rather than silently omitting it, while
+another owner's inspection does not validate the malformed peer declaration.
+
+The recipient review now uses the same persisted/effective assignment checks as
+installation: a nonempty runtime value without a selected-client assignment, a
+mismatched destination or caller, and a signing secret outside the existing
+64-character internal credential contract are blockers. No automatic migration,
+rotation or reassignment is authorized. Legacy reports remain redacted; blocked
+reports make no positive assignment-verification claim.
+
+
+### Shared public human verification
+
+Forms and optional donation checkout consume SEO's shared `App\Support\HumanVerification` service. Neither requires the other. The legacy `site_forms.turnstile` configuration path and existing selected-client Turnstile environment keys are compatibility identifiers, not feature-selection dependencies. Existing branded templates and older package verifier calls remain supported. No raw challenge token is sent to Core.
+
+A selected active consumer declares a dependency on the shared deployment declaration through `SeoDeploymentPlanRegistry`. Only selected consumers activate it; two consumers emit one `human_verification` owner, one `human_verification.turnstile_setup` step and one key pair. The Forms signing keys and donation signing keys retain separate owners and setup steps. Infrastructure's old Forms-owned provider fulfillment must be updated to consume the new shared declaration before staging promotion; no credential rotation or client config migration is implied.

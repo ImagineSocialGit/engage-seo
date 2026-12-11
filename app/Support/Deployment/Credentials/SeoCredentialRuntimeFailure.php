@@ -18,7 +18,7 @@ final class SeoCredentialRuntimeFailure extends RuntimeException
         $reasons = [
             'runtime_target_identity_mismatch', 'runtime_context_invalid', 'runtime_origin_invalid',
             'runtime_binding_ownership_invalid', 'runtime_registry_unavailable',
-            'runtime_inventory_arguments_invalid',
+            'runtime_inventory_arguments_invalid', 'runtime_capability_selection_invalid',
         ];
         if ($error instanceof self && in_array($error->reason, $reasons, true)) {
             return $error->reason;

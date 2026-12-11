@@ -20,6 +20,9 @@ final class SeoCredentialRuntimeProbe
             $this->validateIdentity($runtime);
             $bindings = [];
             foreach ($this->registry->all() as $definition) {
+                if (! $definition->selectionValid) {
+                    throw new SeoCredentialRuntimeFailure('runtime_capability_selection_invalid');
+                }
                 if (! $definition->selected) {
                     continue;
                 }
@@ -63,7 +66,7 @@ final class SeoCredentialRuntimeProbe
         try {
             $this->validateIdentity($runtime);
             $definition = $this->registry->find($purpose);
-            if ($definition === null || ! $definition->selected
+            if ($definition === null || ! $definition->selectionValid || ! $definition->selected
                 || preg_match('/\A[a-z][a-z0-9_.-]{0,127}\z/D', $callerId) !== 1
                 || preg_match('/\A[0-9a-f]{64}\z/D', $challenge) !== 1
             ) {

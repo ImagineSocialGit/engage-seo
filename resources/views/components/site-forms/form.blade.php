@@ -49,7 +49,7 @@
             @endforeach
 
             <div class="site-form__verification">
-                <div data-site-form-turnstile data-sitekey="{{ config('site_forms.turnstile.site_key') }}" data-action="{{ $binding['verification_action'] ?? 'forms' }}"></div>
+                <div data-site-form-turnstile data-sitekey="{{ \App\Support\HumanVerification\TurnstileConfiguration::siteKey() }}" data-action="{{ $binding['verification_action'] ?? 'forms' }}"></div>
                 @foreach($errors->getBag('site_form_'.$formKey)->get('human_verification') as $message)
                     <p role="alert" class="site-form__error">{{ $message }}</p>
                 @endforeach

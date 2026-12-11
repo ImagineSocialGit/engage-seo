@@ -22,6 +22,7 @@ final class SeoDeploymentPlanRegistry
      * @param list<string> $setupSteps
      * @param list<string> $capabilities
      * @param list<string> $operations
+     * @param list<class-string> $sharedProviders Shared declarations needed by this selected consumer
      */
     public function register(
         string $provider,
@@ -30,6 +31,7 @@ final class SeoDeploymentPlanRegistry
         array $setupSteps = [],
         array $capabilities = [],
         array $operations = [],
+        array $sharedProviders = [],
     ): void {
         if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*\z/D', $provider) !== 1
             || preg_match('/\A[a-z][a-z0-9_]{0,63}\z/D', $owner) !== 1
@@ -40,6 +42,15 @@ final class SeoDeploymentPlanRegistry
             || ! array_is_list($environmentKeys) || ! array_is_list($setupSteps)
             || ! array_is_list($capabilities) || ! array_is_list($operations)) {
             throw new InvalidArgumentException('Invalid SEO deployment contribution shape.');
+        }
+        if (! array_is_list($sharedProviders) || count($sharedProviders) > 64) {
+            throw new InvalidArgumentException('Invalid shared SEO deployment dependencies.');
+        }
+        foreach ($sharedProviders as $sharedProvider) {
+            if (! is_string($sharedProvider) || $sharedProvider === $provider
+                || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*\z/D', $sharedProvider) !== 1) {
+                throw new InvalidArgumentException('Invalid shared SEO deployment dependency.');
+            }
         }
         $keys = [];
         foreach ($environmentKeys as $item) {
@@ -70,6 +81,7 @@ final class SeoDeploymentPlanRegistry
         }
         $this->contributions[$provider] = [
             'owner' => $owner,
+            'shared_providers' => array_values(array_unique($sharedProviders)),
             'environment_requirements' => array_values($keys),
             'setup_steps' => array_map(static fn (string $step): array => [
                 'owner' => $owner, 'key' => $step,
@@ -94,6 +106,18 @@ final class SeoDeploymentPlanRegistry
             throw new InvalidArgumentException('Invalid selected SEO provider inventory.');
         }
         $required = array_values(array_unique($providers));
+        // Traverse selected consumers only. Shared requirements are emitted once
+        // even if several independent capabilities request the same service.
+        for ($index = 0; $index < count($required); $index++) {
+            foreach ($this->contributions[$required[$index]]['shared_providers'] ?? [] as $dependency) {
+                if (! in_array($dependency, $required, true)) {
+                    $required[] = $dependency;
+                }
+            }
+            if (count($required) > 128) {
+                throw new InvalidArgumentException('Too many selected SEO deployment declarations.');
+            }
+        }
         sort($required, SORT_STRING);
         $missing = array_values(array_diff($required, array_keys($this->contributions)));
         sort($missing, SORT_STRING);

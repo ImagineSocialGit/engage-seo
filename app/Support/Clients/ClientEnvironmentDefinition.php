@@ -28,6 +28,7 @@ final class ClientEnvironmentDefinition
         'ENGAGE_SEO_CORE_FORMS_URL',
         'ENGAGE_SEO_CORE_FORMS_CLIENT_ID',
         'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET',
+        // Shared public human verification retains the original client keys.
         'ENGAGE_SEO_FORMS_TURNSTILE_SITE_KEY',
         'ENGAGE_SEO_FORMS_TURNSTILE_SECRET_KEY',
     ];

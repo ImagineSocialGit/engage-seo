@@ -51,4 +51,30 @@ final class SeoDeploymentPlanRegistryTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $registry->register('Sample\\Provider', 'sample');
     }
+    public function test_shared_declaration_is_required_only_by_selected_consumers_and_emitted_once(): void
+    {
+        $registry = new SeoDeploymentPlanRegistry();
+        $registry->register('Sample\\Shared', 'shared', [['key' => 'SHARED_SECRET', 'secret' => true]], ['shared.setup']);
+        $registry->register('Sample\\First', 'first', sharedProviders: ['Sample\\Shared']);
+        $registry->register('Sample\\Second', 'second', sharedProviders: ['Sample\\Shared']);
+        $registry->register('Sample\\Inactive', 'inactive');
+
+        self::assertSame([], $registry->inspect(['Sample\\Inactive'], [])['environment_requirements']);
+        foreach ([['Sample\\First'], ['Sample\\Second'], ['Sample\\First', 'Sample\\Second']] as $selected) {
+            $report = $registry->inspect($selected, []);
+            self::assertTrue($report['declared_complete']);
+            self::assertSame(['SHARED_SECRET'], array_column($report['environment_requirements'], 'key'));
+            self::assertSame(['shared'], array_column($report['environment_requirements'], 'owner'));
+            self::assertSame(['shared.setup'], array_column($report['setup_steps'], 'key'));
+        }
+    }
+
+    public function test_missing_shared_declaration_blocks_selected_consumer(): void
+    {
+        $registry = new SeoDeploymentPlanRegistry();
+        $registry->register('Sample\\Consumer', 'consumer', sharedProviders: ['Sample\\Shared']);
+        $report = $registry->inspect(['Sample\\Consumer'], []);
+        self::assertFalse($report['declared_complete']);
+        self::assertSame(['Sample\\Shared'], $report['missing_provider_contributors']);
+    }
 }

@@ -17,6 +17,7 @@ final readonly class SeoInternalCredentialDefinition
         public string $secretKey,
         public string $originKey,
         public string $identityField = 'client_id',
+        public bool $selectionValid = true,
     ) {
         if (preg_match('/\A[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\z/D', $purpose) !== 1
             || preg_match('/\A[a-z][a-z0-9_]*\z/D', $owner) !== 1

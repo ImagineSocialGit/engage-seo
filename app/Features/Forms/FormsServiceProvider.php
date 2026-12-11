@@ -4,6 +4,7 @@ namespace App\Features\Forms;
 
 use App\Integrations\EngageCore\Contracts\EngageCoreFormsClient;
 use App\Support\Deployment\SeoDeploymentPlanRegistry;
+use App\Support\HumanVerification\TurnstileConfiguration;
 use App\Support\Deployment\Credentials\SeoCredentialInstallationRegistry;
 use App\Support\Deployment\Credentials\SeoInternalCredentialDefinition;
 use App\Integrations\EngageCore\Services\CachedEngageCoreFormsClient;
@@ -28,8 +29,22 @@ final class FormsServiceProvider extends ServiceProvider
     {
         // Loaded only when this feature is enabled by the selected SEO client.
         $formBindings = config('site_forms.bindings', []);
-        $formsEnabled = is_array($formBindings) && collect($formBindings)
-            ->contains(static fn ($binding) => is_array($binding) && ($binding['enabled'] ?? false) === true);
+        $selectionValid = is_array($formBindings);
+        $formsEnabled = false;
+        foreach (is_array($formBindings) ? $formBindings : [] as $key => $binding) {
+            if (! is_string($key) || ! is_array($binding)
+                || ! is_bool($binding['enabled'] ?? false)
+            ) {
+                $selectionValid = false;
+                continue;
+            }
+            if (($binding['enabled'] ?? false) === true) {
+                $formsEnabled = true;
+                if (preg_match('/\A[a-z][a-z0-9_]*\z/D', $key) !== 1) {
+                    $selectionValid = false;
+                }
+            }
+        }
         $this->app->make(SeoCredentialInstallationRegistry::class)->register(
             new SeoInternalCredentialDefinition(
                 purpose: 'forms.external_intake',
@@ -41,6 +56,7 @@ final class FormsServiceProvider extends ServiceProvider
                 secretKey: 'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET',
                 originKey: 'ENGAGE_SEO_CORE_FORMS_URL',
                 identityField: 'client_key',
+                selectionValid: $selectionValid,
             ),
         );
         $this->app->make(SeoDeploymentPlanRegistry::class)->register(
@@ -49,12 +65,11 @@ final class FormsServiceProvider extends ServiceProvider
                 ['key' => 'ENGAGE_SEO_CORE_FORMS_URL', 'secret' => false],
                 ['key' => 'ENGAGE_SEO_CORE_FORMS_CLIENT_ID', 'secret' => false],
                 ['key' => 'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET', 'secret' => true],
-                ['key' => 'ENGAGE_SEO_FORMS_TURNSTILE_SITE_KEY', 'secret' => false],
-                ['key' => 'ENGAGE_SEO_FORMS_TURNSTILE_SECRET_KEY', 'secret' => true],
             ] : [],
             $formsEnabled ? ['forms.external_intake_setup'] : [],
             $formsEnabled ? ['forms.external_metadata_get', 'forms.external_submission_post'] : [],
             $formsEnabled ? ['forms.provider_route_check', 'forms.cross_platform_signing_check'] : [],
+            sharedProviders: $formsEnabled ? [TurnstileConfiguration::class] : [],
         );
         $this->loadRoutesFrom(__DIR__.'/../../../routes/site-forms.php');
     }

@@ -12,6 +12,7 @@ use App\Console\Commands\InspectSeoCredentialInstallationCommand;
 use App\Console\Commands\InspectSeoCredentialRuntimeCommand;
 use App\Support\Deployment\Credentials\SeoCredentialRuntimeProbe;
 use App\Support\Deployment\SeoDeploymentPlanRegistry;
+use App\Support\HumanVerification\TurnstileConfiguration;
 use App\Console\Commands\ValidateEditorialSnapshotCommand;
 use App\Console\Commands\ValidateSetupCommand;
 use App\Support\Clients\ClientBootstrapRegistry;
@@ -62,6 +63,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SeoCredentialInstallationRegistry::class);
         $this->app->singleton(SeoCredentialRuntimeProbe::class);
         $this->app->singleton(SeoDeploymentPlanRegistry::class);
+        TurnstileConfiguration::declare($this->app->make(SeoDeploymentPlanRegistry::class));
         $this->app->singleton(SeoCredentialInstallationContract::class);
         $this->app->singleton(SeoSelectedCredentialEnvironment::class);
         $this->app->singleton(VerticalManager::class);

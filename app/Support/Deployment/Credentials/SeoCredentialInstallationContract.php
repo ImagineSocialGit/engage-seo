@@ -26,6 +26,8 @@ final class SeoCredentialInstallationContract
         $findings = [];
         if ($definition === null) {
             $findings[] = 'owner_registration_missing';
+        } elseif (! $definition->selectionValid) {
+            $findings[] = 'owner_capability_selection_invalid';
         }
         if (preg_match('/\A[a-z][a-z0-9_.-]{0,127}\z/D', $callerId) !== 1) {
             $findings[] = 'caller_identity_invalid';
@@ -48,7 +50,9 @@ final class SeoCredentialInstallationContract
         $assignments = [];
         if ($definition !== null && $selected) {
             $keys = $runtime['client_environment_keys'] ?? null;
-            if (! is_array($keys) || ! array_is_list($keys) || count($keys) !== count(array_unique($keys))
+            if (! is_array($keys) || ! array_is_list($keys)
+                || count(array_filter($keys, 'is_string')) !== count($keys)
+                || count($keys) !== count(array_unique($keys))
                 || count(array_intersect([$definition->identityKey, $definition->secretKey, $definition->originKey], $keys)) !== 3
             ) {
                 $findings[] = 'package_environment_ownership_invalid';

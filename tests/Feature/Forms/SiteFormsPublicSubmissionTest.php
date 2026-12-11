@@ -3,6 +3,7 @@
 namespace Tests\Feature\Forms;
 
 use App\Features\Forms\FormsServiceProvider;
+use App\Support\Deployment\SeoDeploymentPlanRegistry;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -102,6 +103,15 @@ final class SiteFormsPublicSubmissionTest extends TestCase
         $this->post('https://seo.example.test/_site-forms/not_bound', [
             'values' => ['email' => 'contact@example.test'],
         ])->assertNotFound();
+    }
+
+    public function test_forms_signing_and_shared_verification_have_distinct_deployment_owners(): void
+    {
+        $report = app(SeoDeploymentPlanRegistry::class)->inspect([FormsServiceProvider::class], ['forms']);
+        $owners = array_column($report['environment_requirements'], 'owner', 'key');
+        self::assertTrue($report['declared_complete']);
+        self::assertSame('forms', $owners['ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET']);
+        self::assertSame('human_verification', $owners['ENGAGE_SEO_FORMS_TURNSTILE_SECRET_KEY']);
     }
 
     /** @return array<string, mixed> */

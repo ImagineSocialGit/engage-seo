@@ -3,7 +3,7 @@
 namespace App\Features\Forms\Http\Controllers;
 
 use App\Features\Forms\Services\SiteFormBindings;
-use App\Features\Forms\Services\TurnstileFormVerifier;
+use App\Support\HumanVerification\TurnstileVerifier;
 use App\Integrations\EngageCore\Contracts\EngageCoreFormsClient;
 use App\Integrations\EngageCore\Data\FormSubmissionRequest;
 use App\Integrations\EngageCore\Exceptions\EngageCoreFormsException;
@@ -20,7 +20,7 @@ final class SiteFormSubmissionController
         string $formKey,
         SiteFormBindings $bindings,
         EngageCoreFormsClient $core,
-        TurnstileFormVerifier $verifier,
+        TurnstileVerifier $verifier,
     ): RedirectResponse {
         $binding = $bindings->get($formKey);
         abort_if($binding === null, 404);

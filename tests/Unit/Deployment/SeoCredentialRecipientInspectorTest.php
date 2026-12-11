@@ -2,225 +2,214 @@
 
 namespace Tests\Unit\Deployment;
 
+use App\Support\Deployment\Credentials\SeoCredentialInstallationContract;
+use App\Support\Deployment\Credentials\SeoCredentialInstallationRegistry;
 use App\Support\Deployment\Credentials\SeoCredentialRecipientInspector;
+use App\Support\Deployment\Credentials\SeoCredentialRuntimeFailure;
+use App\Support\Deployment\Credentials\SeoCredentialRuntimeProbe;
+use App\Support\Deployment\Credentials\SeoInternalCredentialDefinition;
 use PHPUnit\Framework\TestCase;
 
 final class SeoCredentialRecipientInspectorTest extends TestCase
 {
-    private SeoCredentialRecipientInspector $inspector;
+    private const FORMS = 'forms.external_intake';
+    private const DONATIONS = 'donations.external_checkout';
+    private const SOURCE = 'http://fixture-seo.test';
+    private const DESTINATION = 'http://webhooks.core.test';
 
-    protected function setUp(): void
+    private function definition(string $purpose, bool $selected, bool $valid = true): SeoInternalCredentialDefinition
     {
-        parent::setUp();
-        $this->inspector = new SeoCredentialRecipientInspector();
-    }
-
-    public function test_installed_forms_feature_without_public_binding_does_not_require_pair(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['form_bindings'] = [];
-
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertSame('not_required', $result['status']);
-        $this->assertFalse($result['capability_selected']);
-        $this->assertFalse($result['issuance_allowed']);
-    }
-
-    public function test_selected_forms_with_no_credential_needs_provisioning(): void
-    {
-        $result = $this->inspect('forms.external_intake');
-        $this->assertSame('needs_provisioning', $result['status']);
-        $this->assertTrue($result['capability_selected']);
-        $this->assertFalse($result['recipient_secret_present']);
-    }
-
-    public function test_valid_forms_configuration_remains_unverified(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['core_forms'] = [
-            'client_id' => 'seo_forms',
-            'signing_secret' => str_repeat('F', 48),
-            'base_url' => 'http://webhooks.core.test',
-        ];
-
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertSame('configured_unverified', $result['status']);
-        $this->assertFalse($result['peer_verified']);
-        $this->assertFalse($result['credential_match_verified']);
-        $this->assertFalse($result['authorization_verified']);
-        $this->assertFalse($result['writes_allowed']);
-    }
-
-    public function test_donations_requires_own_selected_capability_not_just_installed_package(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['donations_enabled'] = false;
-        $this->assertSame('not_required', $this->inspect('donations.external_checkout', $runtime)['status']);
-    }
-
-    public function test_donations_without_credentials_needs_provisioning(): void
-    {
-        $result = $this->inspect('donations.external_checkout');
-        $this->assertSame('needs_provisioning', $result['status']);
-        $this->assertTrue($result['capability_selected']);
-    }
-
-    public function test_donations_with_valid_configuration_are_not_authorized_or_matched(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['core_donations'] = [
-            'client_id' => 'seo_forms',
-            'signing_secret' => str_repeat('S', 40),
-            'base_url' => 'http://webhooks.core.test',
-        ];
-        $result = $this->inspect('donations.external_checkout', $runtime);
-        $this->assertSame('configured_unverified', $result['status']);
-        $this->assertFalse($result['issuance_allowed']);
-        $this->assertFalse($result['credential_match_verified']);
-    }
-
-    public function test_donations_provider_must_be_selected(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['nonprofit_provider_selected'] = false;
-        $result = $this->inspect('donations.external_checkout', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('donations_provider_not_selected', $result['findings']);
-    }
-
-    public function test_public_form_binding_without_feature_is_a_selection_error(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['enabled_features'] = [];
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertContains('forms_selection_conflict', $result['findings']);
-        $this->assertSame('blocked', $result['status']);
-    }
-
-    public function test_missing_owned_environment_keys_block_selected_capability(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['client_environment_keys'] = ['ENGAGE_SEO_CORE_FORMS_URL'];
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('recipient_environment_key_not_declared', $result['findings']);
-    }
-
-    public function test_existing_mismatched_id_or_destination_is_never_overwritten(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['core_donations'] = [
-            'client_id' => 'different_caller',
-            'signing_secret' => str_repeat('S', 40),
-            'base_url' => 'http://wrong-core.test',
-        ];
-        $result = $this->inspect('donations.external_checkout', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('recipient_caller_identity_mismatch', $result['findings']);
-        $this->assertContains('recipient_core_origin_mismatch', $result['findings']);
-    }
-
-    public function test_invalid_existing_secret_blocks_without_leaking_value(): void
-    {
-        $runtime = $this->runtime();
-        $secret = 'bad-secret-do-not-report';
-        $runtime['core_forms']['signing_secret'] = $secret;
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('recipient_secret_invalid', $result['findings']);
-        $this->assertStringNotContainsString($secret, json_encode($result, JSON_THROW_ON_ERROR));
-    }
-
-    public function test_wrong_client_and_environment_are_redacted_blockers(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['client_key'] = 'other-client';
-        $runtime['environment'] = 'production';
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('target_identity_mismatch', $result['findings']);
-    }
-
-    public function test_source_origin_must_match_effective_site_url(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['site_origin'] = 'http://unexpected.test';
-        $result = $this->inspect('donations.external_checkout', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('source_origin_mismatch', $result['findings']);
-    }
-
-    public function test_deployed_environment_rejects_http_even_when_configuration_matches(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['environment'] = 'staging';
-        $result = $this->inspector->inspect(
-            'forms.external_intake', 'seo_forms', 'fixture-seo', 'staging',
-            'http://fixture-seo.test', 'http://webhooks.core.test', $runtime,
+        $forms = $purpose === self::FORMS;
+        $prefix = 'ENGAGE_SEO_CORE_'.($forms ? 'FORMS' : 'DONATIONS');
+        return new SeoInternalCredentialDefinition(
+            purpose: $purpose,
+            owner: $forms ? 'forms' : 'nonprofit',
+            destinationPlatform: 'core',
+            selected: $selected,
+            configurationPath: $forms ? 'engage_core' : 'seo_nonprofit.core_donations',
+            identityKey: $prefix.'_CLIENT_ID',
+            secretKey: $prefix.'_SIGNING_SECRET',
+            originKey: $prefix.'_URL',
+            identityField: $forms ? 'client_key' : 'client_id',
+            selectionValid: $valid,
         );
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('invalid_pair_origin', $result['findings']);
     }
 
-    public function test_unsupported_route_and_invalid_caller_are_blocked(): void
-    {
-        $result = $this->inspector->inspect(
-            'unknown.capability', 'bad caller', 'fixture-seo', 'local',
-            'http://fixture-seo.test', 'http://webhooks.core.test', $this->runtime(),
-        );
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('unsupported_pairing_route', $result['findings']);
-        $this->assertNull($result['caller_id']);
-    }
-
-    public function test_malformed_form_evidence_blocks_instead_of_inventing_selection(): void
-    {
-        $runtime = $this->runtime();
-        $runtime['form_bindings'] = ['some_form' => ['enabled' => 'yes']];
-        $result = $this->inspect('forms.external_intake', $runtime);
-        $this->assertSame('blocked', $result['status']);
-        $this->assertContains('form_binding_evidence_invalid', $result['findings']);
-    }
-
-    /** @return array<string, mixed> */
-    private function runtime(): array
+    private function runtime(SeoInternalCredentialDefinition $definition, array $binding = []): array
     {
         return [
-            'client_key' => 'fixture-seo',
-            'environment' => 'local',
-            'site_origin' => 'http://fixture-seo.test',
-            'enabled_features' => ['forms'],
-            'form_bindings' => ['contact_form' => ['enabled' => true]],
-            'donations_enabled' => true,
-            'nonprofit_provider_selected' => true,
-            'client_environment_keys' => [
-                'ENGAGE_SEO_CORE_FORMS_CLIENT_ID',
-                'ENGAGE_SEO_CORE_FORMS_SIGNING_SECRET',
-                'ENGAGE_SEO_CORE_FORMS_URL',
-                'ENGAGE_SEO_CORE_DONATIONS_CLIENT_ID',
-                'ENGAGE_SEO_CORE_DONATIONS_SIGNING_SECRET',
-                'ENGAGE_SEO_CORE_DONATIONS_URL',
-            ],
-            'core_forms' => [
-                'client_id' => null,
-                'signing_secret' => null,
-                'base_url' => null,
-            ],
-            'core_donations' => [
-                'client_id' => null,
-                'signing_secret' => null,
-                'base_url' => null,
-            ],
+            'client_key' => 'fixture-seo', 'environment' => 'local', 'site_origin' => self::SOURCE,
+            'client_environment_keys' => [$definition->identityKey, $definition->secretKey, $definition->originKey],
+            'binding' => $binding,
         ];
     }
 
-    /** @param array<string, mixed>|null $runtime @return array<string, mixed> */
-    private function inspect(string $purpose, ?array $runtime = null): array
+    private function inspect(SeoCredentialInstallationRegistry $registry, string $purpose, array $runtime, array $persisted = []): array
     {
-        return $this->inspector->inspect(
-            $purpose, 'seo_forms', 'fixture-seo', 'local',
-            'http://fixture-seo.test', 'http://webhooks.core.test',
-            $runtime ?? $this->runtime(),
+        return (new SeoCredentialRecipientInspector(new SeoCredentialInstallationContract($registry)))->inspect(
+            $purpose, 'seo_caller', 'fixture-seo', 'local', self::SOURCE, self::DESTINATION, $runtime, $persisted,
         );
+    }
+
+    public function test_each_registered_capability_is_independent_of_the_other(): void
+    {
+        foreach ([self::FORMS, self::DONATIONS] as $purpose) {
+            $peer = $purpose === self::FORMS ? self::DONATIONS : self::FORMS;
+            foreach ([null, false, true] as $peerSelected) {
+                foreach ([false, true] as $selected) {
+                    $registry = new SeoCredentialInstallationRegistry();
+                    $definition = $this->definition($purpose, $selected);
+                    $registry->register($definition);
+                    if ($peerSelected !== null) {
+                        $registry->register($this->definition($peer, $peerSelected));
+                    }
+                    $result = $this->inspect($registry, $purpose, $this->runtime($definition));
+                    self::assertSame($selected ? 'needs_provisioning' : 'not_required', $result['status']);
+                    self::assertSame($selected, $result['capability_selected']);
+                    self::assertFalse($result['issuance_allowed']);
+                    self::assertFalse($result['writes_allowed']);
+                }
+            }
+        }
+    }
+
+    public function test_invalid_peer_selection_does_not_poison_the_requested_capability(): void
+    {
+        foreach ([self::FORMS, self::DONATIONS] as $purpose) {
+            $peer = $purpose === self::FORMS ? self::DONATIONS : self::FORMS;
+            $registry = new SeoCredentialInstallationRegistry();
+            $definition = $this->definition($purpose, true);
+            $invalid = $this->definition($peer, false, false);
+            $registry->register($definition);
+            $registry->register($invalid);
+            $runtime = $this->runtime($definition);
+            self::assertSame('needs_provisioning', $this->inspect($registry, $purpose, $runtime)['status']);
+            $result = $this->inspect($registry, $peer, $this->runtime($invalid));
+            self::assertSame('blocked', $result['status']);
+            self::assertContains('owner_capability_selection_invalid', $result['findings']);
+            // Whole-runtime inventory is intentionally stricter than a single-owner inspection.
+            $probe = new SeoCredentialRuntimeProbe($registry, new SeoCredentialInstallationContract($registry));
+            try {
+                $probe->inventory($runtime);
+                self::fail('An invalid registered capability must not disappear from deployment discovery.');
+            } catch (SeoCredentialRuntimeFailure $failure) {
+                self::assertSame('runtime_capability_selection_invalid', $failure->reason);
+            }
+        }
+    }
+
+    public function test_real_identity_field_is_used_for_each_owner(): void
+    {
+        foreach ([self::FORMS, self::DONATIONS] as $purpose) {
+            $registry = new SeoCredentialInstallationRegistry();
+            $definition = $this->definition($purpose, true);
+            $registry->register($definition);
+            $secret = str_repeat('S', 64);
+            $persisted = [$definition->identityKey => 'seo_caller', $definition->secretKey => $secret,
+                $definition->originKey => self::DESTINATION];
+            $binding = [$definition->identityField => 'seo_caller', 'signing_secret' => $secret,
+                'base_url' => self::DESTINATION];
+            $runtime = $this->runtime($definition, $binding);
+            $result = $this->inspect($registry, $purpose, $runtime, $persisted);
+            self::assertSame('configured_unverified', $result['status']);
+            self::assertTrue($result['recipient_identity_present']);
+            self::assertTrue($result['recipient_secret_present']);
+            self::assertTrue($result['core_origin_match']);
+            foreach (['peer_verified', 'credential_match_verified', 'authorization_verified', 'issuance_allowed', 'writes_allowed'] as $flag) {
+                self::assertFalse($result[$flag]);
+            }
+            self::assertStringNotContainsString($secret, json_encode($result, JSON_THROW_ON_ERROR));
+            // An unused alias cannot establish a valid assignment.
+            $alias = $definition->identityField === 'client_key' ? 'client_id' : 'client_key';
+            $runtime['binding'][$alias] = 'seo_caller';
+            $runtime['binding'][$definition->identityField] = 'another_caller';
+            self::assertSame('blocked', $this->inspect($registry, $purpose, $runtime, $persisted)['status']);
+        }
+    }
+
+    public function test_partial_assignments_remain_pending(): void
+    {
+        $registry = new SeoCredentialInstallationRegistry();
+        $definition = $this->definition(self::FORMS, true);
+        $registry->register($definition);
+        $runtime = $this->runtime($definition, ['client_key' => 'seo_caller']);
+        $result = $this->inspect($registry, self::FORMS, $runtime, [$definition->identityKey => 'seo_caller']);
+        self::assertSame('needs_provisioning', $result['status']);
+        self::assertTrue($result['recipient_identity_present']);
+        self::assertFalse($result['recipient_secret_present']);
+        self::assertFalse($result['core_origin_match']);
+    }
+
+    public function test_unowned_keys_unpersisted_values_and_invalid_values_are_blocked_without_disclosure(): void
+    {
+        $registry = new SeoCredentialInstallationRegistry();
+        $definition = $this->definition(self::FORMS, true);
+        $registry->register($definition);
+        $secret = 'bad-secret-do-not-report';
+        $runtime = $this->runtime($definition, ['signing_secret' => $secret]);
+        foreach ([[], [$definition->secretKey => $secret]] as $persisted) {
+            $result = $this->inspect($registry, self::FORMS, $runtime, $persisted);
+            self::assertSame('blocked', $result['status']);
+            self::assertStringNotContainsString($secret, json_encode($result, JSON_THROW_ON_ERROR));
+        }
+        $runtime = $this->runtime($definition);
+        $runtime['client_environment_keys'] = [];
+        self::assertSame('blocked', $this->inspect($registry, self::FORMS, $runtime)['status']);
+    }
+
+    public function test_wrong_identity_or_origin_never_authorizes_a_replacement(): void
+    {
+        $registry = new SeoCredentialInstallationRegistry();
+        $definition = $this->definition(self::DONATIONS, true);
+        $registry->register($definition);
+        $runtime = $this->runtime($definition, ['client_id' => 'different_caller', 'base_url' => 'http://wrong-core.test']);
+        $result = $this->inspect($registry, self::DONATIONS, $runtime, [
+            $definition->identityKey => 'different_caller', $definition->originKey => 'http://wrong-core.test',
+        ]);
+        self::assertSame('blocked', $result['status']);
+        self::assertFalse($result['writes_allowed']);
+    }
+
+    public function test_unregistered_purpose_fails_closed_but_new_registered_owner_needs_no_inspector_change(): void
+    {
+        $registry = new SeoCredentialInstallationRegistry();
+        $definition = new SeoInternalCredentialDefinition('fixture.checkout', 'fixture', 'core', true,
+            'fixture.core', 'ENGAGE_SEO_FIXTURE_ID', 'ENGAGE_SEO_FIXTURE_SECRET', 'ENGAGE_SEO_FIXTURE_URL');
+        $runtime = $this->runtime($definition);
+        $result = $this->inspect($registry, $definition->purpose, $runtime);
+        self::assertSame('blocked', $result['status']);
+        self::assertContains('owner_registration_missing', $result['findings']);
+        $registry->register($definition);
+        self::assertSame('needs_provisioning', $this->inspect($registry, $definition->purpose, $runtime)['status']);
+    }
+
+    public function test_selected_client_environment_and_origin_are_still_required(): void
+    {
+        $registry = new SeoCredentialInstallationRegistry();
+        $definition = $this->definition(self::FORMS, true);
+        $registry->register($definition);
+        foreach (['client_key' => 'other', 'environment' => 'production', 'site_origin' => 'http://other.test'] as $key => $value) {
+            $runtime = $this->runtime($definition);
+            $runtime[$key] = $value;
+            self::assertSame('blocked', $this->inspect($registry, self::FORMS, $runtime)['status']);
+        }
+        $runtime = [...$this->runtime($definition), 'environment' => 'staging'];
+        $result = (new SeoCredentialRecipientInspector(new SeoCredentialInstallationContract($registry)))->inspect(
+            self::FORMS, 'seo_caller', 'fixture-seo', 'staging', self::SOURCE, self::DESTINATION, $runtime,
+        );
+        self::assertSame('blocked', $result['status']);
+    }
+
+    public function test_invalid_client_and_caller_are_not_echoed(): void
+    {
+        $registry = new SeoCredentialInstallationRegistry();
+        $definition = $this->definition(self::FORMS, true);
+        $registry->register($definition);
+        $result = (new SeoCredentialRecipientInspector(new SeoCredentialInstallationContract($registry)))->inspect(
+            self::FORMS, 'invalid caller', '../invalid-client', 'local', self::SOURCE, self::DESTINATION, $this->runtime($definition),
+        );
+        self::assertSame('blocked', $result['status']);
+        self::assertNull($result['client_key']);
+        self::assertNull($result['caller_id']);
     }
 }
