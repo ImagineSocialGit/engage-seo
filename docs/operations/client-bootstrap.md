@@ -25,6 +25,9 @@ It never adopts an existing schema or changes an existing account password.
 A partial attempt must be inspected before recovery. Direct creation without
 `--skip-local-bootstrap` and normal bootstrap reconciliation remain compatible.
 
+`--existing-database` requires an existing selected client, independently verifies its database connection before migrations, and never creates databases, accounts, or credentials.
+
+
 ## Runtime contract
 
 Run bootstrap only after migrations:

@@ -5,7 +5,7 @@ set -Eeuo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
-  ./scripts/bootstrap-client-local.sh CLIENT_KEY [--local-url URL] [--no-select] [--new-database]
+  ./scripts/bootstrap-client-local.sh CLIENT_KEY [--local-url URL] [--no-select] [--new-database | --existing-database]
 
 Sets up a new selected-client local MySQL database, protected client .env,
 Laravel migrations, source-controlled bootstrap, and runtime validation.
@@ -17,6 +17,7 @@ Options:
   --local-url URL  Local public URL (default: http://CLIENT_KEY.test)
   --no-select      Do not change the root .env CLIENT_KEY after validation
   --new-database   Require absent client .env, database and account; no takeover
+  --existing-database  Require the selected existing database; no provisioning or credential changes
 USAGE
 }
 
@@ -27,6 +28,7 @@ CLIENT_KEY="${1:-}"
 LOCAL_URL=""
 SELECT_CLIENT=true
 NEW_DATABASE=false
+EXISTING_DATABASE=false
 WEB_GROUP="${ENGAGE_SEO_WEB_GROUP:-www-data}"
 WEB_USER="${ENGAGE_SEO_WEB_USER:-www-data}"
 
@@ -49,6 +51,10 @@ while (($#)); do
             NEW_DATABASE=true
             shift
             ;;
+        --existing-database)
+            EXISTING_DATABASE=true
+            shift
+            ;;
         --no-select)
             SELECT_CLIENT=false
             shift
@@ -60,6 +66,9 @@ while (($#)); do
         *) fail "Unknown option: $1" ;;
     esac
 done
+
+[[ "$NEW_DATABASE" != true || "$EXISTING_DATABASE" != true ]] \
+    || fail '--new-database and --existing-database are mutually exclusive.'
 
 [[ -n "$LOCAL_URL" ]] || LOCAL_URL="http://${CLIENT_KEY}.test"
 [[ "$LOCAL_URL" =~ ^https?://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?/?$ ]] \
@@ -84,6 +93,10 @@ PERMISSIONS_HELPER="$ROOT_DIR/scripts/operations/lib/client_environment_permissi
 [[ -f "$CLIENT_DIR/config/client.php" && -f "$CLIENT_ENV_EXAMPLE" ]] \
     || fail 'The client scaffold is missing.'
 [[ ! -L "$CLIENT_DIR" && ! -L "$CLIENT_ENV" ]] || fail 'Refusing symlinked client paths.'
+if [[ "$EXISTING_DATABASE" == true ]]; then
+    [[ -f "$CLIENT_ENV" ]] \
+        || fail 'Existing database update requires a regular client environment.'
+fi
 
 # Reconcile only the selected runtime paths before reading configuration or
 # touching MySQL. This does not read or rewrite .env contents.
@@ -104,7 +117,7 @@ fi
 mapfile -t PLATFORM < <(php -r '
 require $argv[1]."/vendor/autoload.php";
 $v = Dotenv\Dotenv::createArrayBacked($argv[1], ".env")->safeLoad();
-foreach (["APP_ENV", "DB_CONNECTION", "DB_HOST"] as $key) {
+foreach (["APP_ENV", "DB_CONNECTION", "DB_HOST", "CLIENT_KEY"] as $key) {
     echo trim((string) ($v[$key] ?? "")), PHP_EOL;
 }
 ' "$ROOT_DIR")
@@ -113,6 +126,10 @@ foreach (["APP_ENV", "DB_CONNECTION", "DB_HOST"] as $key) {
 DB_HOST="${PLATFORM[2]:-127.0.0.1}"
 [[ "$DB_HOST" == localhost || "$DB_HOST" == 127.0.0.1 ]] \
     || fail 'Refusing: local bootstrap requires a loopback MySQL host.'
+if [[ "$EXISTING_DATABASE" == true ]]; then
+    [[ "${PLATFORM[3]:-}" == "$CLIENT_KEY" ]] \
+        || fail 'Existing database update requires the selected local client.'
+fi
 
 # Derive stable MySQL identifiers within the MySQL identifier and username limits.
 mapfile -t MYSQL_IDENTITIES < <(python3 - "$CLIENT_KEY" <<'PY'
@@ -128,13 +145,15 @@ DATABASE="${MYSQL_IDENTITIES[0]}"
 DATABASE_USER="${MYSQL_IDENTITIES[1]}"
 DATABASE_HOST="$DB_HOST"
 
-# Prefer the Ubuntu root socket account, falling back to interactive root MySQL
-# authentication. The password, if required, is entered through MySQL's TTY.
-MYSQL_ADMIN=(sudo mysql --protocol=socket)
-if ! "${MYSQL_ADMIN[@]}" --batch --skip-column-names -e 'SELECT 1' >/dev/null 2>&1; then
-    MYSQL_ADMIN=(sudo mysql --protocol=socket -p)
-    "${MYSQL_ADMIN[@]}" --batch --skip-column-names -e 'SELECT 1' >/dev/null \
-        || fail 'Unable to authenticate to local MySQL as an administrator.'
+if [[ "$EXISTING_DATABASE" != true ]]; then
+    # Prefer the Ubuntu root socket account, falling back to interactive root MySQL
+    # authentication. The password, if required, is entered through MySQL's TTY.
+    MYSQL_ADMIN=(sudo mysql --protocol=socket)
+    if ! "${MYSQL_ADMIN[@]}" --batch --skip-column-names -e 'SELECT 1' >/dev/null 2>&1; then
+        MYSQL_ADMIN=(sudo mysql --protocol=socket -p)
+        "${MYSQL_ADMIN[@]}" --batch --skip-column-names -e 'SELECT 1' >/dev/null \
+            || fail 'Unable to authenticate to local MySQL as an administrator.'
+    fi
 fi
 
 CREATED_ENV=false
@@ -156,6 +175,8 @@ foreach (["DB_DATABASE", "DB_USERNAME", "APP_URL"] as $key) {
         || fail 'Client .env has a different database identity. Refusing to change it.'
     [[ "${EXISTING[2]:-}" == "$LOCAL_URL" ]] \
         || fail 'Existing client APP_URL differs; pass its original --local-url.'
+elif [[ "$EXISTING_DATABASE" == true ]]; then
+    fail 'Existing client environment disappeared; refusing database provisioning.'
 else
     # Preflight existing database/user before writing any credentials.
     DB_PRESENT="$("${MYSQL_ADMIN[@]}" --batch --skip-column-names \
@@ -215,6 +236,7 @@ python3 "$PERMISSIONS_HELPER" verify-client \
 sudo -u "$WEB_USER" test -r "$CLIENT_ENV" \
     || fail 'The PHP-FPM identity cannot read the client .env.'
 
+if [[ "$EXISTING_DATABASE" != true ]]; then
 # Get the credential only in-process, never on stdout. No SQL or password
 # values are passed in command-line arguments.
 DB_PASSWORD_VALUE="$(php -r '
@@ -257,6 +279,7 @@ if ! printf '%s\n' "$SQL" | "${MYSQL_ADMIN[@]}" --batch --skip-force >/dev/null;
     fail 'MySQL setup failed. Client .env was retained for a safe rerun.'
 fi
 unset SQL DB_PASSWORD_VALUE SECRET
+fi
 
 cd "$ROOT_DIR"
 # The explicit process CLIENT_KEY overrides the root selection until final
@@ -265,6 +288,24 @@ cd "$ROOT_DIR"
 # database does not yet have a database-backed cache table, so running
 # optimize:clear (which invokes cache:clear) here would fail prematurely.
 CLIENT_KEY="$CLIENT_KEY" php artisan config:clear --no-ansi
+if [[ "$EXISTING_DATABASE" == true ]]; then
+    CLIENT_KEY="$CLIENT_KEY" php -r '
+require "vendor/autoload.php";
+$app = require "bootstrap/app.php";
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$db = $app["db"]->connection();
+if ($app->environment() !== "local"
+    || config("client.key") !== $argv[1]
+    || $db->getDriverName() !== "mysql"
+    || !in_array($db->getConfig("host"), ["localhost", "127.0.0.1"], true)
+    || $db->getConfig("username") !== $argv[3]) {
+    exit(1);
+}
+$row = $db->selectOne("SELECT DATABASE() AS db");
+exit($row->db === $argv[2] ? 0 : 1);
+' "$CLIENT_KEY" "$DATABASE" "$DATABASE_USER" \
+        || fail 'Existing local database connection could not be verified. No migration was attempted.'
+fi
 CLIENT_KEY="$CLIENT_KEY" php artisan migrate --force --no-ansi
 CLIENT_KEY="$CLIENT_KEY" php artisan optimize:clear --no-ansi
 CLIENT_KEY="$CLIENT_KEY" php artisan client:bootstrap --no-ansi
@@ -278,7 +319,7 @@ sudo -u "$WEB_USER" test -r "$CLIENT_DIR/config/client.php" \
 sudo -u "$WEB_USER" env CLIENT_KEY="$CLIENT_KEY" php artisan about --only=environment --no-ansi >/dev/null \
     || fail 'Laravel cannot boot as the PHP-FPM identity.'
 
-if [[ "$SELECT_CLIENT" == true ]]; then
+if [[ "$SELECT_CLIENT" == true && "$EXISTING_DATABASE" != true ]]; then
     # Update CLIENT_KEY last, atomically, preserving owner/group/mode and every
     # unrelated root setting. Refuse ambiguous duplicate selection lines.
     python3 - "$ROOT_ENV" "$CLIENT_KEY" <<'PY'
